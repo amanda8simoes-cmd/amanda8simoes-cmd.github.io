@@ -1,13 +1,11 @@
 <!--
   Sistema de Controle de Estoque e Previsão de Demanda com IA
+  *** VERSÃO PARA HOSTING EXTERNO (GitHub Pages, Netlify, etc.) ***
   Este aplicativo utiliza HTML, Tailwind CSS, JavaScript e Firebase Firestore
   para persistência de dados de forma segura e em tempo real.
 -->
 <!DOCTYPE html>
 <html lang="pt-BR">
-<!-- Bibliotecas essenciais via CDN (em HTTPS) -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -16,7 +14,6 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Carrega a fonte Inter -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-    <!-- REMOVIDO: Leaflet CSS (Mapa) para evitar problemas de carregamento -->
     <style>
         :root {
             --primary-color: #3b82f6; /* Blue 500 */
@@ -334,27 +331,31 @@
         </div>
     </div>
 
-    <!-- REMOVIDO: Leaflet JavaScript -->
-
     <!-- Firebase e Script Principal -->
     <script type="module">
         // Importa as funções necessárias do Firebase SDK
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        // ATUALIZADO: Adicionado 'getDocs' e 'limit' para a função de popular o banco de dados
-        import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, query, orderBy, where, setDoc, getDoc, getDocs, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, query, getDoc, getDocs, limit, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         
-        // Define o nível de log para debug no console
         setLogLevel('debug');
 
-        // --- Variáveis Globais (fornecidas pelo ambiente Canvas) ---
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        // CORREÇÃO: Fornece uma configuração mock para evitar o erro "Firebase Configuração ausente" ao rodar localmente.
-        const firebaseConfig = typeof __firebase_config !== 'undefined' 
-            ? JSON.parse(__firebase_config) 
-            : { apiKey: "MOCK-API-KEY", authDomain: "mock-domain", projectId: "mock-project" };
-        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        // --- CONFIGURAÇÃO PARA USO EXTERNO (CRÍTICO) ---
+        
+        // 🚨 PASSO CRÍTICO: SUBSTITUA TODOS OS VALORES DE 'firebaseConfig' abaixo com a sua CONFIGURAÇÃO REAL do Firebase. 
+        // Se você não fizer isso, a conexão com o banco de dados falhará.
+        const firebaseConfig = {
+            apiKey: "AIzaSyA2v9sxtGnX6cGNWP-_Aw-yqju9aERvWd8", 
+            authDomain: "gestao-estoque-ia.firebaseapp.com",
+            projectId: "gestao-estoque-ia",
+            storageBucket: "gestao-estoque-ia.firebasestorage.app",
+            messagingSenderId: "168311363342",
+            appId: "1:168311363342:web:36662ba1fb10d6f3f6695f"
+        };
+        
+        // ID do Aplicativo (Usado para isolar os dados na sua conta do Firestore)
+        const appId = "estoque-app-id-publico"; 
 
         let app;
         let db;
@@ -363,15 +364,14 @@
         let isAuthReady = false;
         let userName = null;
         
-        const isMock = firebaseConfig.projectId === "mock-project"; // Flag para o modo de teste local
+        // Variável de controle para checar se o usuário inseriu a config
+        const isConfigMissing = firebaseConfig.apiKey.includes("COLE_AQUI");
 
         // Armazena todos os itens do estoque, histórico e locais em memória
         let inventoryItems = []; 
         let historyData = [];
         let locationItems = []; 
-        let supplierItems = []; // NOVO: Armazena fornecedores
-
-        // REMOVIDO: Variáveis do Mapa (mapInstance, markers)
+        let supplierItems = [];
 
         // --- Funções Auxiliares de UI (showModal, createAlertHTML, exportToCSV, etc.) ---
         
@@ -472,7 +472,6 @@
             }
             
             if (tabName === 'dashboard' && isAuthReady) {
-                // Não precisa mais de timeout, pois não há carregamento de mapa assíncrono
                 renderDashboardUI(); 
             }
         }
@@ -495,13 +494,11 @@
             return `artifacts/${appId}/users/${userId}/history`;
         }
         
-        // Path para a coleção de Localizações
         function getLocationsCollectionPath() {
             if (!userId) return null;
             return `artifacts/${appId}/users/${userId}/locations`;
         }
         
-        // NOVO: Path para a coleção de Fornecedores
         function getSuppliersCollectionPath() {
             if (!userId) return null;
             return `artifacts/${appId}/users/${userId}/suppliers`;
@@ -519,6 +516,8 @@
         // --- Gerenciamento de Usuário/Funcionário ---
 
         async function checkUserRegistration(uid) {
+            if (isConfigMissing) return false; // Bloqueia se a config não estiver preenchida
+
             const userDocRef = doc(db, getUserDocPath(uid));
             try {
                 const userDoc = await getDoc(userDocRef);
@@ -542,6 +541,8 @@
 
         async function registerUser(e) {
             e.preventDefault();
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
+
             const nameInput = document.getElementById('register-name').value.trim();
 
             if (nameInput.length < 3) {
@@ -574,23 +575,28 @@
 
         // --- Inicialização do Firebase e Auth ---
 
-        // CORREÇÃO: O bloco de verificação foi simplificado, pois 'firebaseConfig' sempre terá um valor (real ou mock).
         try {
-            app = initializeApp(firebaseConfig);
-            db = getFirestore(app);
-            auth = getAuth(app);
-            
-            const authenticate = async () => {
-                if (initialAuthToken && !isMock) {
-                    await signInWithCustomToken(auth, initialAuthToken);
-                } else {
-                    // Usar login anônimo se for modo mock ou se o token real estiver ausente.
-                    await signInAnonymously(auth);
-                }
-            };
-
-            onAuthStateChanged(auth, async (user) => {
-                if (user) {
+            // Se a config estiver faltando, exibe o erro e para.
+            if (isConfigMissing) {
+                document.getElementById('auth-status').innerHTML = `<strong class="text-red-500">ERRO DE CONFIGURAÇÃO:</strong> Por favor, preencha o objeto **firebaseConfig** no código JS.`;
+            } else {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                // Autenticação Padrão para uso externo: tenta manter a sessão, caso contrário, faz login anônimo.
+                onAuthStateChanged(auth, async (user) => {
+                    if (!user) {
+                        try {
+                            const authResult = await signInAnonymously(auth);
+                            user = authResult.user;
+                        } catch (e) {
+                            console.error("Erro ao fazer login anônimo:", e);
+                            document.getElementById('auth-status').innerHTML = `<strong class="text-red-500">ERRO DE AUTH:</strong> Falha no login anônimo. Verifique as Regras de Segurança do seu Firebase.`;
+                            return;
+                        }
+                    }
+                    
                     userId = user.uid;
                     const isRegistered = await checkUserRegistration(userId);
                     
@@ -599,20 +605,16 @@
                         setupFirestoreListeners();
                         renderMovimentacaoUI();
                         document.getElementById('ia-output').classList.remove('hidden');
-                        switchTab('dashboard'); // Define dashboard como inicial
+                        switchTab('dashboard'); 
                     }
-                } else {
-                    await authenticate();
-                }
-            });
-
-            if (isMock) {
-                document.getElementById('auth-status').innerHTML = `<strong class="text-red-500">AVISO:</strong> Modo de Teste Local. A persistência de dados pode falhar se não estiver no ambiente Canvas.`;
+                });
             }
 
         } catch (error) {
             console.error("Erro ao inicializar Firebase:", error);
-            document.getElementById('auth-status').textContent = `ERRO FATAL DE INICIALIZAÇÃO: ${error.message}`;
+            if (!isConfigMissing) {
+                document.getElementById('auth-status').textContent = `ERRO FATAL DE INICIALIZAÇÃO: ${error.message}`;
+            }
         }
         
         // --- GERAÇÃO DE DADOS DE AMOSTRA (Itens, Movimentação e Fornecedores) ---
@@ -739,6 +741,8 @@
         }
         
         async function seedDatabaseIfEmpty(inventoryPath, historyPath) {
+            if (isConfigMissing) return;
+
             try {
                 const inventoryRef = collection(db, inventoryPath);
                 const historyRef = collection(db, historyPath);
@@ -828,6 +832,7 @@
                 `Você tem certeza que deseja excluir esta localização? Isso não afetará o histórico já registrado.`, 
                 true, 
                 async () => {
+                    if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
                     try {
                         const locationRef = doc(db, getLocationsCollectionPath(), id);
                         await deleteDoc(locationRef);
@@ -842,6 +847,7 @@
 
         async function handleLocationSubmit(e) {
             e.preventDefault();
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
             if (!isAuthReady) return showModal("Aguarde", "Aguardando autenticação...");
             
             const name = document.getElementById('location-name').value.trim();
@@ -872,7 +878,7 @@
             document.getElementById('location-modal-container').classList.add('flex');
         });
         
-        // --- FUNÇÕES DE CADASTRO DE FORNECEDOR (NOVO) ---
+        // --- FUNÇÕES DE CADASTRO DE FORNECEDOR ---
         
         // Renderiza a lista de fornecedores dentro do modal
         function renderSupplierList() {
@@ -901,6 +907,7 @@
                 `Você tem certeza que deseja excluir este fornecedor?`, 
                 true, 
                 async () => {
+                    if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
                     try {
                         const supplierRef = doc(db, getSuppliersCollectionPath(), id);
                         await deleteDoc(supplierRef);
@@ -916,6 +923,7 @@
         // Lógica de submissão do formulário de fornecedor
         async function handleSupplierSubmit(e) {
             e.preventDefault();
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
             if (!isAuthReady) return showModal("Aguarde", "Aguardando autenticação...");
             
             const name = document.getElementById('supplier-name').value.trim();
@@ -953,9 +961,10 @@
             const inventoryPath = getInventoryCollectionPath();
             const historyPath = getHistoryCollectionPath();
             const locationsPath = getLocationsCollectionPath(); 
-            const suppliersPath = getSuppliersCollectionPath(); // NOVO
+            const suppliersPath = getSuppliersCollectionPath(); 
 
             if (!inventoryPath || !historyPath || !locationsPath || !suppliersPath) return;
+            if (isConfigMissing) return; // Não configura listeners se a config estiver faltando
             
             // Chamada para popular o banco se estiver vazio
             seedDatabaseIfEmpty(inventoryPath, historyPath);
@@ -1036,6 +1045,7 @@
         
         document.getElementById('form-cadastro').addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
             if (!isAuthReady) return showModal("Aguarde", "Aguardando autenticação...");
             
             // Alterado IDs para refletir a nova localização do formulário no modal
@@ -1077,6 +1087,7 @@
         });
         
         function deleteInventoryItem(id) {
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
             if (!isAuthReady) return showModal("Aguarde", "Aguardando autenticação...");
             try {
                 const itemRef = doc(db, getInventoryCollectionPath(), id);
@@ -1130,6 +1141,7 @@
 
         async function handleEditSubmit(e) {
             e.preventDefault();
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
             if (!isAuthReady) return showModal("Aguarde", "Aguardando autenticação...");
 
             const id = document.getElementById('edit-id').value;
@@ -1500,6 +1512,7 @@
         // --- Função principal para registrar a movimentação ---
         async function handleMovimentacao(e) {
             e.preventDefault();
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
             if (!isAuthReady || !userName) return showModal("Erro", "Por favor, registre seu nome antes de realizar movimentações.");
 
             const itemId = document.getElementById('itemMov').value;
@@ -1866,6 +1879,7 @@
 
         async function handleChatSubmit(e) {
             e.preventDefault();
+            if (isConfigMissing) return showModal("Erro", "Erro de Configuração. Preencha o objeto firebaseConfig no código.");
             if (!isAuthReady || !userName) return showModal("Erro", "Por favor, registre seu nome antes de usar o chat.");
             
             const chatInput = document.getElementById('chat-input');
@@ -1917,7 +1931,7 @@
 
             const payload = {
                 contents: [{ parts: [{ text: userQuery }] }],
-                // Não usamos Google Search aqui, pois a análise deve ser baseada apenas nos dados internos do usuário.
+                tools: [{ "google_search": {} }],
                 systemInstruction: { parts: [{ text: systemPrompt }] },
             };
 
